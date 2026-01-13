@@ -1,0 +1,5 @@
+log_level: DEBUG
+backend_address: http://localhost:28080
+frontend_server:
+  address: localhost:8080
+  timeout: 5s

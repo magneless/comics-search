@@ -1,0 +1,290 @@
+basePath: /
+definitions:
+  api_adapters_rest.Comics:
+    properties:
+      id:
+        type: integer
+      score:
+        type: integer
+      url:
+        type: string
+    type: object
+  api_adapters_rest.ComicsImageReply:
+    properties:
+      id:
+        type: integer
+      image:
+        items:
+          type: integer
+        type: array
+    type: object
+  api_adapters_rest.ComicsReply:
+    properties:
+      comics:
+        items:
+          $ref: '#/definitions/api_adapters_rest.Comics'
+        type: array
+      total:
+        type: integer
+    type: object
+  api_adapters_rest.LoginReq:
+    properties:
+      name:
+        type: string
+      password:
+        type: string
+    type: object
+  api_adapters_rest.PingResponse:
+    properties:
+      replies:
+        additionalProperties:
+          type: string
+        type: object
+    type: object
+  api_adapters_rest.UpdateStats:
+    properties:
+      comics_fetched:
+        type: integer
+      comics_total:
+        type: integer
+      words_total:
+        type: integer
+      words_unique:
+        type: integer
+    type: object
+  api_adapters_rest.UpdateStatus:
+    properties:
+      status:
+        type: string
+    type: object
+host: localhost:28080
+info:
+  contact: {}
+  description: Сервис для поиска и обновления комиксов.
+  title: Course API
+  version: "1.0"
+paths:
+  /api/db:
+    delete:
+      description: Удаляет все данные из индекса. Требует авторизации.
+      responses:
+        "200":
+          description: OK
+        "401":
+          description: Unauthorized
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      security:
+      - ApiKeyAuth: []
+      summary: Очистить БД
+      tags:
+      - database
+  /api/db/stats:
+    get:
+      description: Возвращает количество слов и комиксов в системе
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api_adapters_rest.UpdateStats'
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Статистика базы данных
+      tags:
+      - database
+  /api/db/status:
+    get:
+      description: Проверяет, идет ли процесс обновления БД в данный момент
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api_adapters_rest.UpdateStatus'
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Статус обновления
+      tags:
+      - database
+  /api/db/update:
+    post:
+      description: Запускает процесс парсинга и индексации новых комиксов. Требует
+        авторизации.
+      responses:
+        "200":
+          description: OK
+        "202":
+          description: already exists
+          schema:
+            type: string
+        "401":
+          description: Unauthorized
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      security:
+      - ApiKeyAuth: []
+      summary: Запустить обновление БД
+      tags:
+      - database
+  /api/image:
+    get:
+      description: Возвращает структуру с ID и байтами изображения по идентификатору
+        комикса
+      parameters:
+      - description: Идентификатор комикса
+        in: query
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api_adapters_rest.ComicsImageReply'
+        "400":
+          description: bad id
+          schema:
+            type: string
+        "500":
+          description: internal error
+          schema:
+            type: string
+      summary: Получение изображения комикса
+      tags:
+      - images
+  /api/isearch:
+    get:
+      description: Выполняет поиск комиксов с использованием инвертированного индекса
+      parameters:
+      - description: Поисковый запрос
+        in: query
+        name: phrase
+        required: true
+        type: string
+      - description: Лимит результатов
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api_adapters_rest.ComicsReply'
+        "400":
+          description: bad limit
+          schema:
+            type: string
+        "404":
+          description: no comics found
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Поиск через индекс
+      tags:
+      - search
+  /api/login:
+    post:
+      consumes:
+      - application/json
+      description: Получение JWT токена по логину и паролю
+      parameters:
+      - description: Данные пользователя
+        in: body
+        name: input
+        required: true
+        schema:
+          $ref: '#/definitions/api_adapters_rest.LoginReq'
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: JWT Token
+          schema:
+            type: string
+        "400":
+          description: Bad Request
+          schema:
+            type: string
+        "401":
+          description: Not authorized
+          schema:
+            type: string
+      summary: Авторизация
+      tags:
+      - auth
+  /api/ping:
+    get:
+      description: Проверяет состояние всех зависимых адаптеров (words, update, search)
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api_adapters_rest.PingResponse'
+      summary: Проверка доступности сервисов
+      tags:
+      - system
+  /api/search:
+    get:
+      description: Выполняет текстовый поиск комиксов
+      parameters:
+      - description: Поисковый запрос
+        in: query
+        name: phrase
+        required: true
+        type: string
+      - description: Лимит результатов
+        in: query
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api_adapters_rest.ComicsReply'
+        "400":
+          description: bad limit
+          schema:
+            type: string
+        "404":
+          description: no comics found
+          schema:
+            type: string
+        "500":
+          description: Internal Server Error
+          schema:
+            type: string
+      summary: Поиск по фразе
+      tags:
+      - search
+securityDefinitions:
+  ApiKeyAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

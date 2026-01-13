@@ -1,0 +1,5 @@
+log_level: DEBUG
+db_address: localhost:1234
+broker_address: nats://nats:4222
+downloader:
+  timeout: 10s

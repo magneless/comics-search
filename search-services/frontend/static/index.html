@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>XKCD Клиент</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        
+        .nav { margin-bottom: 20px; border-bottom: 1px solid #ccc; }
+        .nav button { background: none; border: none; padding: 10px 20px; cursor: pointer; font-size: 16px; }
+        .nav button.active { border-bottom: 2px solid #007bff; font-weight: bold; }
+        
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+
+        .search-box { margin-bottom: 20px; display: flex; gap: 10px; }
+        input { flex-grow: 1; padding: 10px; font-size: 16px; }
+        button.btn { padding: 10px 20px; font-size: 16px; cursor: pointer; background: #007bff; color: white; border: none; border-radius: 4px; }
+        button.btn:hover { background: #0056b3; }
+        button.btn-danger { background: #dc3545; }
+        button.btn-danger:hover { background: #a71d2a; }
+
+        .comic-item { border: 1px solid #ddd; padding: 15px; margin-bottom: 20px; border-radius: 8px; background-color: #f9f9f9; }
+        .comic-item img { max-width: 100%; margin-top: 10px; border: 1px solid #ccc; display: block; }
+        
+        .admin-panel { border: 1px solid #ccc; padding: 20px; border-radius: 5px; background: #f1f1f1; }
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; }
+        .stats-box { background: white; padding: 15px; border-radius: 5px; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <div class="nav">
+        <button onclick="switchTab('search')" id="tab-search" class="active">Поиск</button>
+        <button onclick="switchTab('admin')" id="tab-admin">Администрирование</button>
+    </div>
+
+    <!-- Вкладка ПОИСК -->
+    <div id="view-search" class="tab-content active">
+        <h1>Поиск комиксов</h1>
+        <div class="search-box">
+            <input type="text" id="searchInput" placeholder="Введите фразу (например: linux)" onkeydown="if(event.key === 'Enter') searchComics()">
+            <button class="btn" onclick="searchComics()">Найти</button>
+        </div>
+        <div id="results"></div>
+    </div>
+
+    <!-- Вкладка АДМИНКА -->
+    <div id="view-admin" class="tab-content">
+        <h1>Панель управления</h1>
+        
+        <!-- Форма входа -->
+        <div id="login-form">
+            <div class="form-group">
+                <label>Логин:</label>
+                <input type="text" id="adminUser" placeholder="admin">
+            </div>
+            <div class="form-group">
+                <label>Пароль:</label>
+                <input type="password" id="adminPass">
+            </div>
+            <button class="btn" onclick="doLogin()">Войти</button>
+            <p id="loginMsg"></p>
+        </div>
+
+        <!-- Управление (скрыто, пока нет токена) -->
+        <div id="admin-controls" style="display:none;">
+            <p>Вы авторизованы. <button onclick="logout()" style="font-size:12px;">Выйти</button></p>
+            
+            <div class="stats-box">
+                <h3>Статистика БД</h3>
+                <div id="statsResult">Загрузка...</div>
+                <button class="btn" style="margin-top:10px;" onclick="loadStats()">Обновить статистику</button>
+            </div>
+            
+            <br>
+            <hr>
+            <h3>Действия</h3>
+            <div style="display:flex; gap: 10px;">
+                <button class="btn" onclick="triggerUpdate()">Запустить обновление БД</button>
+                <button class="btn btn-danger" onclick="triggerClear()">Очистить БД (Удалить всё)</button>
+            </div>
+            <p id="actionMsg"></p>
+        </div>
+    </div>
+
+    <script>
+        let authToken = localStorage.getItem('xkcd_token');
+
+        
+        if (authToken) {
+            showAdminControls();
+        }
+
+        function switchTab(tab) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.nav button').forEach(el => el.classList.remove('active'));
+            
+            document.getElementById('view-' + tab).classList.add('active');
+            document.getElementById('tab-' + tab).classList.add('active');
+
+            if(tab === 'admin' && authToken) {
+                loadStats();
+            }
+        }
+
+        
+        async function searchComics() {
+            const phrase = document.getElementById('searchInput').value;
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = 'Загрузка...';
+
+            try {
+                const response = await fetch(`/search?phrase=${encodeURIComponent(phrase)}&limit=10`);
+                if (!response.ok) {
+                    console.error('Server Error:', response.status, response.statusText);
+                    
+                    resultsDiv.innerHTML = '<p style="color:gray">Не удалось выполнить поиск. Попробуйте позже.</p>';
+                    return; 
+                }
+                const data = await response.json();
+                
+                resultsDiv.innerHTML = '';
+                if (!data.comics || data.comics.length === 0) {
+                    resultsDiv.innerHTML = '<p>Ничего не найдено</p>';
+                    return;
+                }
+
+                data.comics.forEach(comic => {
+                    const div = document.createElement('div');
+                    div.className = 'comic-item';
+                    div.innerHTML = `
+                        <div><strong>ID: #${comic.id}</strong> | <a href="${comic.url}" target="_blank">Оригинал</a></div>
+                        <img src="/image?id=${comic.id}" onerror="this.style.display='none'">
+                    `;
+                    resultsDiv.appendChild(div);
+                });
+            } catch (e) {
+                resultsDiv.innerHTML = `<p style="color:red">Ошибка: ${e.message}</p>`;
+            }
+        }
+
+        
+        async function doLogin() {
+            const u = document.getElementById('adminUser').value;
+            const p = document.getElementById('adminPass').value;
+            
+            try {
+                const resp = await fetch('/api/login', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({name: u, password: p})
+                });
+                
+                if (!resp.ok) throw new Error("Неверный логин или пароль");
+                
+                const data = await resp.json();
+                authToken = data.token; 
+                localStorage.setItem('xkcd_token', authToken);
+                
+                document.getElementById('loginMsg').innerText = "";
+                showAdminControls();
+                loadStats();
+                
+            } catch (e) {
+                document.getElementById('loginMsg').style.color = 'red';
+                document.getElementById('loginMsg').innerText = e.message;
+            }
+        }
+
+        function logout() {
+            authToken = null;
+            localStorage.removeItem('xkcd_token');
+            document.getElementById('admin-controls').style.display = 'none';
+            document.getElementById('login-form').style.display = 'block';
+            document.getElementById('adminUser').value = '';
+            document.getElementById('adminPass').value = '';
+        }
+
+        function showAdminControls() {
+            document.getElementById('login-form').style.display = 'none';
+            document.getElementById('admin-controls').style.display = 'block';
+        }
+
+        async function loadStats() {
+            try {
+                const resp = await fetch('/api/stats');
+                const data = await resp.json();
+                document.getElementById('statsResult').innerHTML = `
+                    <b>Комиксов всего:</b> ${data.comics_total}<br>
+                    <b>Комиксов загружено:</b> ${data.comics_fetched}<br>
+                    <b>Слов в индексе:</b> ${data.words_total}<br>
+                    <b>Уникальных слов:</b> ${data.words_unique}
+                `;
+            } catch (e) {
+                document.getElementById('statsResult').innerText = "Ошибка загрузки статистики";
+            }
+        }
+
+        async function triggerUpdate() {
+            callAdminApi('/api/admin/update', 'POST', 'Обновление запущено!');
+        }
+
+        async function triggerClear() {
+            if(!confirm("Вы уверены? Это удалит базу!")) return;
+            callAdminApi('/api/admin/delete', 'DELETE', 'База очищена!');
+        }
+
+        async function callAdminApi(url, method, successMsg) {
+            const msgEl = document.getElementById('actionMsg');
+            msgEl.innerText = "Выполнение...";
+            msgEl.style.color = 'black';
+
+            try {
+                const resp = await fetch(url, {
+                    method: method,
+                    headers: { 'Authorization':'Bearer ' +  authToken }
+                });
+                
+                if (!resp.ok) throw new Error("Ошибка: " + resp.statusText);
+                
+                msgEl.style.color = 'green';
+                msgEl.innerText = successMsg;
+                setTimeout(loadStats, 1000); 
+            } catch (e) {
+                msgEl.style.color = 'red';
+                msgEl.innerText = e.message;
+            }
+        }
+    </script>
+</body>
+</html>

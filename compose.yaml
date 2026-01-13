@@ -1,0 +1,192 @@
+services:
+
+  api:
+    image: api:latest
+    build:
+      context: search-services
+      dockerfile: Dockerfile.api
+    container_name: api
+    restart: unless-stopped
+    ports:
+      - 28080:8080
+    volumes:
+      - ./search-services/api/config.yaml:/config.yaml
+    environment:
+      - ADMIN_USER=admin
+      - ADMIN_PASSWORD=password
+      - TOKEN_TTL=2m
+      - API_ADDRESS=:8080
+      - WORDS_ADDRESS=words:8080
+      - UPDATE_ADDRESS=update:8080
+      - SEARCH_ADDRESS=search:8080
+      - SEARCH_CONCURRENCY=10
+      - SEARCH_RATE=100
+      - IMAGES_ADDRESS=images:8080
+    depends_on:
+      - words
+      - update
+      - search
+      - images
+
+  words:
+    image: words:latest
+    build:
+      context: search-services
+      dockerfile: Dockerfile.words
+    container_name: words
+    restart: unless-stopped
+    ports:
+      - 28081:8080
+    volumes:
+      - ./search-services/words/config.yaml:/config.yaml
+    environment:
+      - WORDS_ADDRESS=:8080
+
+  update:
+    image: update:latest
+    build:
+      context: search-services
+      dockerfile: Dockerfile.update
+    container_name: update
+    restart: unless-stopped
+    ports:
+      - 28082:8080
+    volumes:
+      - ./search-services/update/config.yaml:/config.yaml
+    environment:
+      - UPDATE_ADDRESS=:8080
+      - DB_ADDRESS=postgres://postgres:password@postgres:5432/postgres
+      - XKCD_URL=https://xkcd.com
+      - XKCD_CONCURRENCY=10
+      - WORDS_ADDRESS=words:8080
+      - BROKER_ADDRESS=nats://nats:4222
+    depends_on:
+      postgres:
+        condition: service_healthy
+      words:
+        condition: service_started
+      nats:
+        condition: service_started
+
+  search:
+    image: search:latest
+    build:
+      context: search-services
+      dockerfile: Dockerfile.search
+    container_name: search
+    restart: unless-stopped
+    ports:
+      - 28083:8080
+    volumes:
+      - ./search-services/search/config.yaml:/config.yaml
+    environment:
+      - SEARCH_ADDRESS=:8080
+      - INDEX_TTL=20s
+      - DB_ADDRESS=postgres://postgres:password@postgres:5432/postgres
+      - WORDS_ADDRESS=words:8080
+      - BROKER_ADDRESS=nats://nats:4222
+    depends_on:
+      postgres:
+        condition: service_healthy
+      words:
+        condition: service_started
+
+  frontend:
+    image: frontend:latest
+    build:
+      context: search-services
+      dockerfile: Dockerfile.frontend
+    container_name: frontend
+    restart: unless-stopped
+    ports:
+      - 28084:8080
+    volumes:
+      - ./search-services/frontend/config.yaml:/config.yaml
+    environment:
+      - FRONTEND_ADDRESS=:8080
+      - BACKEND_ADDRESS=http://api:8080
+    depends_on:
+      - api
+  
+  images:
+    image: images:latest
+    build:
+      context: search-services
+      dockerfile: Dockerfile.images
+    container_name: images
+    restart: unless-stopped
+    ports:
+      - 28085:8080
+    volumes:
+      - ./search-services/images/config.yaml:/config.yaml
+    environment:
+      - IMAGES_ADDRESS=:8080
+      - BROKER_ADDRESS=nats://nats:4222
+      - DB_ADDRESS=mongodb://admin:password@mongo:27017
+      - DB_NAME=images_db
+      - COLLECTION_NAME=images
+      - DB_TIMEOUT=30s
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  postgres:
+    image: postgres
+    container_name: postgres
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_PASSWORD: password
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: [ "CMD", "pg_isready" ]
+      interval: 10s
+      retries: 5
+      start_period: 30s
+      timeout: 10s
+
+  pgadmin:
+    image: dpage/pgadmin4
+    container_name: pgadmin4
+    restart: unless-stopped
+    ports:
+      - "18888:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@test.com
+      PGADMIN_DEFAULT_PASSWORD: password
+      PGADMIN_DISABLE_POSTFIX: "true"
+    volumes:
+      - pgadmin:/var/lib/pgadmin
+    depends_on:
+      - postgres
+
+  mongo:
+    image: mongo:6
+    container_name: mongo
+    restart: unless-stopped
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+
+  nats:
+    image: nats
+    container_name: nats
+    ports:
+      - "4222:4222"
+
+volumes:
+  postgres:
+  pgadmin:
+  mongo_data:

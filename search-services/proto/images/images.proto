@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package images;
+
+option go_package = "comics-search/proto/images";
+
+message GetRequest {
+  int64 id = 1;
+}
+
+message GetResponse {
+  int64 id = 1;
+  bytes image = 2;
+}
+
+service Images {
+  rpc Get(GetRequest) returns (GetResponse);
+}
